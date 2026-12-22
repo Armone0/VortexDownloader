@@ -1,32 +1,119 @@
 <Window x:Class="VortexDownloader.UI.Views.VortexSendWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Telefondan gönder"
-        Width="400" SizeToContent="Height"
+        Title="Telefon"
+        Width="780" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" ResizeMode="NoResize" ShowInTaskbar="False"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
         Background="{DynamicResource WindowBackgroundBrush}"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="Segoe UI Variable, Segoe UI, sans-serif">
-    <StackPanel Margin="22,18,22,18">
-        <TextBlock Text="📱 Telefondan gönder" FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-        <TextBlock FontSize="12" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
-                   Text="Telefon bu bilgisayarla aynı Wi-Fi ağında olmalı. Kodu telefon kamerasıyla okut, açılan sayfaya bağlantıyı yapıştır. İndirme yalnızca burada onaylarsan başlar."/>
+    <Window.Resources>
+        <Style x:Key="Note" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+        </Style>
+        <Style x:Key="Section" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <Style x:Key="FileName" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="22,18">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="280"/>
+            <ColumnDefinition Width="24"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
-        <Border Margin="0,14,0,0" Background="White" CornerRadius="10" Padding="10" HorizontalAlignment="Center">
-            <Image x:Name="QrImage" Width="240" Height="240" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
-        </Border>
+        <StackPanel>
+            <CheckBox x:Name="EnabledCheck" Click="Enabled_Click" VerticalContentAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}">
+                <TextBlock Text="Telefon bağlantısını aç" FontSize="14" FontWeight="SemiBold" Margin="4,0,0,0"/>
+            </CheckBox>
+            <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                       Text="Açıkken, Vortex çalıştığı sürece telefonun bu bilgisayara dosya gönderebilir ve sağdaki dosyaları indirebilir."/>
+            <TextBlock x:Name="ErrorText" Margin="0,10,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource StatusErrorBrush}"/>
 
-        <TextBox x:Name="UrlText" Margin="0,12,0,0" IsReadOnly="True" BorderThickness="1" Padding="8,6"
-                 FontFamily="Cascadia Mono, Consolas" FontSize="11" TextWrapping="Wrap"
-                 Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
-                 BorderBrush="{DynamicResource CardBorderBrush}"/>
+            <StackPanel x:Name="LinkPanel">
+                <Border Margin="0,12,0,0" Background="White" CornerRadius="10" Padding="10" HorizontalAlignment="Center">
+                    <Image x:Name="QrImage" Width="200" Height="200" RenderOptions.BitmapScalingMode="NearestNeighbor"
+                           AutomationProperties.Name="Telefon sayfasının QR kodu"/>
+                </Border>
+                <TextBlock Style="{StaticResource Note}" Margin="0,10,0,0"
+                           Text="Aynı Wi-Fi'daki telefonunla bir kez okut, açılan sayfayı ana ekrana ekle."/>
+                <TextBox x:Name="UrlText" Margin="0,8,0,0" IsReadOnly="True" BorderThickness="1" Padding="8,6"
+                         FontFamily="Cascadia Mono, Consolas" FontSize="10.5" TextWrapping="Wrap"
+                         AutomationProperties.Name="Telefon sayfasının adresi"
+                         Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                         BorderBrush="{DynamicResource CardBorderBrush}"/>
+                <Button Content="Telefonu unut" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="12,0" Height="30" Click="Forget_Click"
+                        ToolTip="Eski QR kodu ve adresi geçersiz kılar"/>
+            </StackPanel>
+        </StackPanel>
 
-        <TextBlock x:Name="CountdownText" Margin="0,10,0,0" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-        <TextBlock x:Name="StatusText" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource AccentHighlightBrush}"/>
-        <TextBlock Margin="0,10,0,0" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"
-                   Text="Windows Güvenlik Duvarı ilk seferde izin isteyebilir; yalnızca Özel ağlara izin verin."/>
+        <StackPanel Grid.Column="2">
+            <TextBlock Style="{StaticResource Section}" Text="Telefona gönder"/>
+            <Border Margin="0,8,0,0" Padding="16,18" CornerRadius="10" BorderThickness="1"
+                    BorderBrush="{DynamicResource AccentHighlightBrush}" Background="{DynamicResource CardBackgroundBrush}">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="Dosyaları buraya sürükle" FontSize="13" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <Button Content="Dosya seç" Margin="0,10,0,0" MinWidth="110" Height="32" HorizontalAlignment="Center" Click="Pick_Click"/>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="StatusText" Style="{StaticResource Note}" Margin="0,6,0,0" Text="Telefondaki sayfada çıkar, oradan indirirsin."/>
+            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                <ItemsControl x:Name="OutboxList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,3">
+                                <Button DockPanel.Dock="Right" Content="Kaldır" Tag="{Binding Id}" Click="Remove_Click" Height="28" Padding="10,0" Margin="8,0,4,0"/>
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Path}" Style="{StaticResource FileName}"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
 
-        <Button Content="Kapat" IsCancel="True" HorizontalAlignment="Right" Margin="0,14,0,0" MinWidth="92" Height="34" Click="Close_Click"/>
-    </StackPanel>
+            <DockPanel Margin="0,18,0,0">
+                <Button DockPanel.Dock="Right" Content="Klasörü aç" Height="28" Padding="10,0" Margin="8,0,4,0" Click="OpenInbox_Click"/>
+                <TextBlock Style="{StaticResource Section}" Text="Telefondan gelenler" VerticalAlignment="Center"/>
+            </DockPanel>
+            <TextBlock x:Name="InboxText" Style="{StaticResource Note}" Margin="0,2,0,0"/>
+            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto" Margin="0,4,0,0">
+                <ItemsControl x:Name="ReceivedList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,3">
+                                <Button DockPanel.Dock="Right" Content="Klasörde göster" Tag="{Binding FullName}" Click="Show_Click" Height="28" Padding="10,0" Margin="8,0,4,0"/>
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding FullName}" Style="{StaticResource FileName}"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <Expander Header="Sayfa açılmıyor ya da uyarı çıkıyor" Margin="0,18,0,0" FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}">
+                <StackPanel Margin="4,8,0,0">
+                    <TextBlock Style="{StaticResource Note}"
+                               Text="İlk açılışta telefon güvenlik uyarısı gösterir, çünkü sertifikayı Vortex üretti. Ortak bir ağda uyarı çıkarsa parmak izini karşılaştır."/>
+                    <TextBox x:Name="FingerprintText" Margin="0,6,0,0" IsReadOnly="True" BorderThickness="0" Background="Transparent" TextWrapping="Wrap"
+                             FontFamily="Cascadia Mono, Consolas" FontSize="10.5" Foreground="{DynamicResource TextPrimaryBrush}"
+                             AutomationProperties.Name="Sertifika parmak izi (SHA-256)"/>
+                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                               Text="Sayfa açılmıyorsa ağ cihazları birbirinden ayırıyor olabilir. PC'yi telefonunun kişisel erişim noktasına bağla ve QR'ı yeniden okut."/>
+                    <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
+                               Text="Windows Güvenlik Duvarı izin isterse, kullandığın ağ türü (Özel ya da Ortak) için izin ver."/>
+                </StackPanel>
+            </Expander>
+            <Button Content="Kapat" IsCancel="True" HorizontalAlignment="Right" Margin="0,16,0,0" MinWidth="92" Height="34" Click="Close_Click"/>
+        </StackPanel>
+    </Grid>
 </Window>

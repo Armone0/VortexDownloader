@@ -19,6 +19,8 @@ public class VortexTrayIcon : IDisposable
     private const int WM_TRAYICON = WM_USER + 101;
     private const int WM_LBUTTONDBLCLK = 0x0203;
     private const int WM_RBUTTONUP = 0x0205;
+    private const int NIN_BALLOONUSERCLICK = WM_USER + 5;
+    private Action? _onNotificationClick;
 
     private const uint NIM_ADD = 0x00000000;
     private const uint NIM_MODIFY = 0x00000001;
@@ -331,6 +333,11 @@ public class VortexTrayIcon : IDisposable
                 ShowContextMenu(hwnd);
                 handled = true;
             }
+            else if (eventId == NIN_BALLOONUSERCLICK)
+            {
+                _onNotificationClick?.Invoke();
+                handled = true;
+            }
         }
 
         return IntPtr.Zero;
@@ -370,9 +377,10 @@ public class VortexTrayIcon : IDisposable
         }
     }
 
-    public void ShowNotification(string title, string message)
+    public void ShowNotification(string title, string message, Action? onClick = null)
     {
         if (!_isCreated) return;
+        _onNotificationClick = onClick;
 
         try
         {

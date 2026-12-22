@@ -723,7 +723,7 @@ public class MainViewModel : ViewModelBase
 
     // Asks the running shell to show the file instead of starting explorer.exe with arguments,
     // which some antivirus behaviour rules flag when an unsigned app does it.
-    private static void OpenInExplorer(string filePath)
+    internal static void OpenInExplorer(string filePath)
     {
         try
         {

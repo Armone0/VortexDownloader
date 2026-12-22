@@ -60,6 +60,13 @@ public class AppSettings
     /// <summary>DPAPI blob (current user) of the proxy password; never stored in plain text.</summary>
     public string? ProxyPasswordProtected { get; set; }
 
+    /// <summary>Phone page (Vortex Send): off by default; while on it runs as long as the app does.</summary>
+    public bool PhoneLinkEnabled { get; set; } = false;
+    public int PhoneLinkPort { get; set; } = 19742;
+    /// <summary>DPAPI blobs of the page's token and HTTPS certificate (with its private key).</summary>
+    public string? PhoneLinkTokenProtected { get; set; }
+    public string? PhoneLinkCertificateProtected { get; set; }
+
     // Browser bridge pairing: random per-install secret + the extension origins the user approved
     public string BridgeToken { get; set; } = "";
     public List<string> PairedExtensionOrigins { get; set; } = [];

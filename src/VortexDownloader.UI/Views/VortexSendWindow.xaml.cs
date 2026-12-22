@@ -1,68 +1,49 @@
+using System.Diagnostics;
 using System.IO;
-using System.Net.Sockets;
 using System.Windows;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using QRCoder;
-using VortexDownloader.Core.Network;
+using VortexDownloader.UI.Services;
+using VortexDownloader.UI.ViewModels;
 
 namespace VortexDownloader.UI.Views;
 
-/// <summary>
-/// Shows a QR code for <see cref="VortexSendServer"/>. The server lives exactly as long as this window,
-/// capped at <see cref="Lifetime"/>. Received links go to <c>onUrl</c>, which must still ask the user to confirm.
-/// </summary>
+/// <summary>The view of <see cref="PhoneLink"/>. Closing it does not stop the link.</summary>
 public partial class VortexSendWindow : Window
 {
-    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
+    private readonly PhoneLink _link;
 
-    private readonly Action<string> _onUrl;
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
-    private readonly DateTime _deadline = DateTime.UtcNow + Lifetime;
-    private VortexSendServer? _server;
-
-    public VortexSendWindow(Action<string> onUrl)
+    public VortexSendWindow(PhoneLink link)
     {
         InitializeComponent();
-        _onUrl = onUrl;
-        _timer.Tick += Timer_Tick;
-        Closed += (_, _) => StopServer();
-        StartServer();
+        _link = link;
+        ReceivedList.ItemsSource = link.Received;
+        link.Changed += Refresh;
+        Closed += (_, _) => link.Changed -= Refresh;
+        Refresh();
     }
 
-    private void StartServer()
+    private void Refresh()
     {
-        var address = VortexSendServer.FindLanAddress();
-        if (address == null)
-        {
-            ShowError("Yerel ağ (Wi-Fi/Ethernet) bağlantısı bulunamadı. Bilgisayarın bir ağa bağlı olduğundan emin ol.");
-            return;
-        }
-
-        var server = new VortexSendServer(address, OnUrlReceived);
-        try
-        {
-            server.Start();
-        }
-        catch (SocketException ex)
-        {
-            server.Dispose();
-            ShowError($"Sunucu başlatılamadı: {ex.Message}");
-            return;
-        }
-
-        _server = server;
-        UrlText.Text = server.Url;
-        QrImage.Source = RenderQr(server.Url);
-        _timer.Start();
-        UpdateCountdown();
+        EnabledCheck.IsChecked = AppSettings.Current.PhoneLinkEnabled;
+        ErrorText.Text = _link.Error ?? "";
+        ErrorText.Visibility = _link.Error == null ? Visibility.Collapsed : Visibility.Visible;
+        LinkPanel.Visibility = _link.Url == null ? Visibility.Collapsed : Visibility.Visible;
+        QrImage.Source = _link.Url == null ? null : RenderQr(_link.Url);
+        UrlText.Text = _link.Url ?? "";
+        FingerprintText.Text = _link.Fingerprint ?? "";
+        InboxText.Text = PhoneLink.InboxFolder;
+        OutboxList.ItemsSource = _link.Outbox.Items;
     }
 
-    private void OnUrlReceived(string url)
+    private void Offer(IEnumerable<string> paths)
     {
-        // Worker thread. The caller marshals the confirmation prompt to the UI thread itself.
-        _onUrl(url);
-        Dispatcher.BeginInvoke(() => StatusText.Text = "Bağlantı alındı, onay bekliyor.");
+        var all = paths.ToList();
+        foreach (string path in all) _link.Outbox.Add(path);
+        OutboxList.ItemsSource = _link.Outbox.Items;
+        StatusText.Text = all.Any(Directory.Exists) ? "Klasörler gönderilemez; içindeki dosyaları seç."
+            : _link.Url == null ? "Dosyalar eklendi. Telefonun görebilmesi için bağlantıyı aç."
+            : "Telefondaki sayfada çıkar, oradan indirirsin.";
     }
 
     private static BitmapImage RenderQr(string text)
@@ -80,32 +61,50 @@ public partial class VortexSendWindow : Window
         return image;
     }
 
-    private void Timer_Tick(object? sender, EventArgs e)
+    private void Enabled_Click(object sender, RoutedEventArgs e) => _link.SetEnabled(EnabledCheck.IsChecked == true);
+
+    private void Forget_Click(object sender, RoutedEventArgs e)
     {
-        if (DateTime.UtcNow >= _deadline) Close();
-        else UpdateCountdown();
+        if (ConfirmDialog.Ask(this, "Telefon unutulsun mu?", "Eski QR kodu ve ana ekran kısayolu çalışmaz. Telefonda yeni kodu okutman gerekir.", null, "Unut"))
+            _link.Forget();
     }
 
-    private void UpdateCountdown()
+    private void Window_DragOver(object sender, DragEventArgs e)
     {
-        var left = _deadline - DateTime.UtcNow;
-        if (left < TimeSpan.Zero) left = TimeSpan.Zero;
-        CountdownText.Text = $"Kalan süre: {left:mm\\:ss}";
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
     }
 
-    private void ShowError(string message)
+    private void Window_Drop(object sender, DragEventArgs e)
     {
-        QrImage.Source = null;
-        UrlText.Text = "";
-        CountdownText.Text = "";
-        StatusText.Text = message;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths) Offer(paths);
     }
 
-    private void StopServer()
+    private void Pick_Click(object sender, RoutedEventArgs e)
     {
-        _timer.Stop();
-        _server?.Dispose();
-        _server = null;
+        var dialog = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Telefona gönderilecek dosyalar" };
+        if (dialog.ShowDialog(this) == true) Offer(dialog.FileNames);
+    }
+
+    private void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        _link.Outbox.Remove((string)((FrameworkElement)sender).Tag);
+        OutboxList.ItemsSource = _link.Outbox.Items;
+    }
+
+    private void Show_Click(object sender, RoutedEventArgs e) => MainViewModel.OpenInExplorer((string)((FrameworkElement)sender).Tag);
+
+    private void OpenInbox_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(PhoneLink.InboxFolder);
+            Process.Start(new ProcessStartInfo(PhoneLink.InboxFolder) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            InboxText.Text = $"Klasör açılamadı: {ex.Message}";
+        }
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

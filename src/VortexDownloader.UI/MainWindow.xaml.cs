@@ -171,6 +171,10 @@ public partial class MainWindow : Window
         _gameModeTimer.Start();
 
         StartBrowserExtensionBridge();
+        _phoneLink = new PhoneLink(
+            url => EnqueueBrowserPrompt(new BrowserPromptItem(url, null, null, null, null, null, RequireConfirmation: true)),
+            path => _trayIcon?.ShowNotification("📱 Telefondan geldi", Path.GetFileName(path), () => MainViewModel.OpenInExplorer(path)));
+        _phoneLink.Moved += () => _trayIcon?.ShowNotification("📱 Ağ değişti", "Telefondaki sayfa açılmazsa QR kodu yeniden okut.");
         Log("MainWindow constructor end");
     }
 
@@ -363,6 +367,7 @@ public partial class MainWindow : Window
         _bridgeCts?.Cancel();
         try { _extensionBridgeListener?.Close(); } catch { }
         _bridgeCts?.Dispose();
+        _phoneLink.Dispose();
         _gameModeTimer.Stop();
         _gameModeTimer.Tick -= OnGameModeTick;
         _viewModel.Engine.ThreatDetected -= OnThreatDetected;
@@ -1295,15 +1300,15 @@ public partial class MainWindow : Window
         BtnSettings_Click(sender, e);
     }
 
-    // ==================== Vortex Send (phone -> PC via QR) ====================
-    // The LAN server lives only while this window is open; every link goes through the normal confirmation prompt.
+    // ==================== Vortex Send (phone <-> PC) ====================
+    // The page outlives this window; links still go through the normal confirmation prompt.
+    private readonly PhoneLink _phoneLink;
     private VortexSendWindow? _vortexSendWindow;
 
     private void BtnVortexSend_Click(object sender, RoutedEventArgs e)
     {
         if (_vortexSendWindow != null) { _vortexSendWindow.Activate(); return; }
-        _vortexSendWindow = new VortexSendWindow(url => EnqueueBrowserPrompt(
-            new BrowserPromptItem(url, null, null, null, null, null, RequireConfirmation: true))) { Owner = this };
+        _vortexSendWindow = new VortexSendWindow(_phoneLink) { Owner = this };
         _vortexSendWindow.Closed += (_, _) => _vortexSendWindow = null;
         _vortexSendWindow.Show();
     }
