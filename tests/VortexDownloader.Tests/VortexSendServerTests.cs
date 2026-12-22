@@ -361,4 +361,34 @@ public class VortexSendServerTests : IDisposable
         Assert.Null(PhoneCertificate.Load("bozuk"));
         Assert.Null(PhoneCertificate.Load(null));
     }
+
+    [Fact]
+    public async Task Dispose_WithOpenConnection_FreesThePortForAnImmediateRestart()
+    {
+        using var cert = PhoneCertificate.Load(PhoneCertificate.CreatePfx())!;
+        var first = StartTls(cert);
+        int port = first.Port;
+        using var stalled = new TcpClient();
+        await stalled.ConnectAsync(IPAddress.Loopback, port);
+        for (int i = 0; i < 100 && first.ActiveConnections == 0; i++) await Task.Delay(20);
+
+        first.Dispose();
+        Assert.Equal(0, first.ActiveConnections);
+        using var second = StartTls(cert, port);
+        var (response, _) = await SendTlsAsync(second, $"GET /s/{second.Token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+        Assert.StartsWith("HTTP/1.1 200", response);
+    }
+
+    [Fact]
+    public async Task Tls_WorksAfterTheSameCertificateIsReloaded()
+    {
+        string pfx = PhoneCertificate.CreatePfx();
+        for (int i = 0; i < 3; i++)
+        {
+            using var cert = PhoneCertificate.Load(pfx)!;
+            using var server = StartTls(cert);
+            var (response, _) = await SendTlsAsync(server, $"GET /s/{server.Token} HTTP/1.1\r\nHost: 127.0.0.1:{server.Port}\r\n\r\n");
+            Assert.StartsWith("HTTP/1.1 200", response);
+        }
+    }
 }

@@ -169,6 +169,23 @@ public sealed class VortexSendFilesTests : IDisposable
         Assert.StartsWith("HTTP/1.1 200", page);
     }
 
+    [Fact]
+    public async Task Dispose_DuringUpload_LeavesNoPartialFile()
+    {
+        for (int round = 0; round < 10; round++)
+        {
+            var server = Start(_inbox);
+            using var client = new TcpClient();
+            await client.ConnectAsync(IPAddress.Loopback, server.Port);
+            await client.GetStream().WriteAsync(Encoding.UTF8.GetBytes(Head(server, "POST", "/upload?name=yarim.bin",
+                "Content-Type: application/octet-stream\r\nContent-Length: 200000\r\n") + new string('x', 1000)));
+            for (int i = 0; i < 200 && Inbox.Length == 0; i++) await Task.Delay(10);
+            Assert.Equal(["yarim.bin.part"], Inbox);
+            server.Dispose();
+            Assert.Empty(Inbox);
+        }
+    }
+
     // ---------------------------------------------------------------- PC -> phone
 
     private PhoneOutboxItem Offer(string name, byte[] data)

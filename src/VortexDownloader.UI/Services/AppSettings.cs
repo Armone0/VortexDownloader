@@ -66,6 +66,8 @@ public class AppSettings
     /// <summary>DPAPI blobs of the page's token and HTTPS certificate (with its private key).</summary>
     public string? PhoneLinkTokenProtected { get; set; }
     public string? PhoneLinkCertificateProtected { get; set; }
+    /// <summary>Address the phone page last ran at; a different one means the phone's shortcut is stale.</summary>
+    public string? PhoneLinkLastAddress { get; set; }
 
     // Browser bridge pairing: random per-install secret + the extension origins the user approved
     public string BridgeToken { get; set; } = "";

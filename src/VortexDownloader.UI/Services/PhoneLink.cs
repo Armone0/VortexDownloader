@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Windows.Threading;
 using VortexDownloader.Core.Common;
@@ -46,7 +48,7 @@ public sealed class PhoneLink : IDisposable
     public static string InboxFolder => Path.Combine(AppSettings.Current.DefaultDownloadDirectory, "Telefon");
 
     public event Action? Changed;
-    /// <summary>The running page moved to another address, so the phone's shortcut may no longer reach it.</summary>
+    /// <summary>The page started at another address than last time (also across restarts), so the phone's shortcut may not reach it.</summary>
     public event Action? Moved;
 
     public void SetEnabled(bool enabled)
@@ -63,6 +65,7 @@ public sealed class PhoneLink : IDisposable
     {
         AppSettings.Current.PhoneLinkTokenProtected = null;
         AppSettings.Current.PhoneLinkCertificateProtected = null;
+        AppSettings.Current.PhoneLinkLastAddress = null; // the new QR code is needed anyway
         Outbox.Clear();
         SetEnabled(AppSettings.Current.PhoneLinkEnabled);
     }
@@ -75,6 +78,19 @@ public sealed class PhoneLink : IDisposable
     }
 
     private void Start()
+    {
+        // Runs in the main window's constructor and in a timer: a failure here must not take the app and its downloads down.
+        try { StartCore(); }
+        catch (Exception ex) when (ex is Win32Exception or CryptographicException or ArgumentOutOfRangeException)
+        {
+            // Never move to another port on our own: the phone's shortcut would silently stop working.
+            Error = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse or SocketError.AccessDenied }
+                ? $"{AppSettings.Current.PhoneLinkPort} portu başka bir program tarafından kullanılıyor."
+                : $"Telefon bağlantısı açılamadı: {ex.Message}";
+        }
+    }
+
+    private void StartCore()
     {
         Error = null;
         _address = VortexSendServer.FindLanAddress();
@@ -90,23 +106,18 @@ public sealed class PhoneLink : IDisposable
             return;
         }
 
-        int port = AppSettings.Current.PhoneLinkPort;
-        VortexSendServer? server = null;
-        try
-        {
-            server = new VortexSendServer(_address, _onUrl, port: port, token: token, certificate: _certificate,
-                uploadFolder: () => InboxFolder, onFile: OnFileReceived, outbox: Outbox);
-            server.Start();
-            _server = server;
-        }
-        catch (Exception ex) when (ex is SocketException or ArgumentOutOfRangeException)
-        {
-            server?.Dispose();
-            // Never move to another port on our own: the phone's shortcut would silently stop working.
-            Error = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse or SocketError.AccessDenied }
-                ? $"{port} portu başka bir program tarafından kullanılıyor."
-                : $"Telefon bağlantısı açılamadı: {ex.Message}";
-        }
+        var server = new VortexSendServer(_address, _onUrl, port: AppSettings.Current.PhoneLinkPort, token: token, certificate: _certificate,
+            uploadFolder: () => InboxFolder, onFile: OnFileReceived, outbox: Outbox);
+        try { server.Start(); }
+        catch { server.Dispose(); throw; }
+        _server = server;
+
+        string address = _address.ToString();
+        string? last = AppSettings.Current.PhoneLinkLastAddress;
+        if (last == address) return;
+        AppSettings.Current.PhoneLinkLastAddress = address;
+        AppSettings.Current.Save();
+        if (last != null) _dispatcher.BeginInvoke(() => Moved?.Invoke()); // later: at startup nobody has subscribed yet
     }
 
     private void Stop()
@@ -156,11 +167,23 @@ public sealed class PhoneLink : IDisposable
     private void OnNetworkSettled()
     {
         if (!AppSettings.Current.PhoneLinkEnabled) return;
-        if (_server != null && Equals(VortexSendServer.FindLanAddress(), _address)) return;
-        string? before = Url;
+        if (_server != null && IsStillOurs(_address)) return;
         Stop();
         Start();
         Changed?.Invoke();
-        if (before != null && Url != null) Moved?.Invoke();
+    }
+
+    /// <summary>A VPN or second adapter coming up must not move the page while its own address still works.</summary>
+    private static bool IsStillOurs(IPAddress? address)
+    {
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces().Any(nic => nic.OperationalStatus == OperationalStatus.Up &&
+                nic.GetIPProperties().UnicastAddresses.Any(u => u.Address.Equals(address)));
+        }
+        catch (NetworkInformationException)
+        {
+            return true; // adapters are mid-change; Windows raises another event when they settle
+        }
     }
 }

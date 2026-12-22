@@ -88,6 +88,8 @@ public sealed class VortexSendServer : IDisposable
         _cts.Cancel();
         _listener.Dispose();
         try { _acceptLoop?.Wait(TimeSpan.FromSeconds(2)); } catch { }
+        // Cancelled transfers still have to delete their .part file and let go of the port.
+        SpinWait.SpinUntil(() => ActiveConnections == 0, TimeSpan.FromSeconds(2));
         _cts.Dispose();
     }
 
@@ -166,7 +168,7 @@ public sealed class VortexSendServer : IDisposable
         <h2>PC'den gelenler</h2><ul id="files"></ul>
         <p id="none" class="s">PC'de Vortex'in Telefon penceresine dosya bırak, burada çıkar.</p>
         <details><summary>Bağlantı gönder</summary><p>İndirme bilgisayarda onaylanınca başlar.</p>
-        <form method="post"><input name="url" type="url" inputmode="url" aria-label="Bağlantı" required maxlength="{maxUrl}" placeholder="https://…" autocomplete="off"><button type="submit">Gönder</button></form></details>
+        <form method="post"><input name="url" type="url" inputmode="url" aria-label="Bağlantı" required maxlength="{maxUrl}" placeholder="https://…" autocomplete="off"><button type="submit">Gönder</button><p id="linkInfo" class="s" role="status"></p></form></details>
         </main><script nonce="{nonce}">
         const base='/s/{token}',$=id=>document.getElementById(id),queue=[];let busy=false,shown='';
         const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
@@ -188,6 +190,12 @@ public sealed class VortexSendServer : IDisposable
             const r=JSON.parse(x.responseText);done('ok',"✓ PC'de: "+r.folder+(r.name===file.name?'':'\\'+r.name))};
           x.onerror=()=>{online(false);done('bad','Bağlantı koptu. Tekrar dene.')};
           x.send(file)}
+        document.forms[0].onsubmit=async e=>{
+          e.preventDefault();const input=e.target.url,info=$('linkInfo');info.className='s';info.textContent='Gönderiliyor';
+          try{const r=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:input.value})});
+            if(r.ok){input.value='';info.className='s ok';info.textContent='✓ Gönderildi, bilgisayarda onayla.'}
+            else{info.className='s bad';info.textContent='Yalnızca http:// veya https:// bağlantıları gönderilebilir.'}
+          }catch{info.className='s bad';info.textContent='Bağlantı koptu. Tekrar dene.'}};
         async function refresh(){
           if(document.hidden)return;
           try{const r=await fetch(base+'/files',{cache:'no-store'});if(!r.ok)throw 0;const text=await r.text();online(true);
@@ -254,7 +262,7 @@ public sealed class VortexSendServer : IDisposable
                 byte[]? response = await ProcessAsync(stream, deadline);
                 if (response == null) return;
                 await stream.WriteAsync(response, deadline.Token);
-                if (stream is SslStream tls) await tls.ShutdownAsync();
+                if (stream is SslStream tls) await tls.ShutdownAsync().WaitAsync(deadline.Token);
                 client.Client.Shutdown(SocketShutdown.Send);
 
                 // Lingering close: swallow what the client still sends so the response is not lost to a TCP reset.
