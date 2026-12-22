@@ -138,74 +138,17 @@ public sealed class VortexSendServer : IDisposable
         .Replace("{token}", token).Replace("{nonce}", nonce)
         .Replace("{maxUrl}", MaxUrlLength.ToString()).Replace("{maxFile}", MaxUploadBytes.ToString());
 
-    private const string PhonePage = """
-        <!doctype html><html lang="tr"><head><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Vortex</title>
-        <style>
-        body{font:16px/1.5 system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:20px}
-        main{max-width:480px;margin:0 auto}
-        header{display:flex;justify-content:space-between;align-items:center}
-        h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 4px}
-        #state{font-size:13px;padding:4px 10px;border-radius:8px;background:#14532d;color:#bbf7d0}
-        #state.off{background:#7f1d1d;color:#fecaca}
-        [hidden]{display:none!important}
-        #pick{position:absolute;opacity:0;width:1px;height:1px}
-        .pick{display:block;margin-top:16px;padding:26px 16px;border-radius:14px;background:#4f46e5;color:#fff;text-align:center;font-size:19px;font-weight:600}
-        .pick small{display:block;font-size:14px;font-weight:400}
-        #pick:focus-visible+.pick,a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #fbbf24;outline-offset:2px}
-        ul{list-style:none;margin:0;padding:0}
-        li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #334155}
-        .n{min-width:0;overflow-wrap:anywhere}.s{display:block;font-size:14px;color:#94a3b8}.ok{color:#86efac}.bad{color:#fca5a5}
-        progress{width:100%;height:6px;accent-color:#818cf8}
-        .get{flex:none;padding:10px 16px;border-radius:10px;background:#1e293b;border:1px solid #475569;color:#c7d2fe;text-decoration:none}
-        details{margin-top:28px;color:#94a3b8}summary{padding:8px 0}
-        input[type=url],button{width:100%;box-sizing:border-box;font-size:17px;padding:14px;border-radius:10px;border:1px solid #334155;margin-top:10px}
-        input[type=url]{background:#1e293b;color:#e2e8f0}button{background:#4f46e5;color:#fff;border:0;font-weight:600}
-        </style></head><body><main>
-        <header><h1>Vortex</h1><span id="state" role="status">PC'ye bağlı</span></header>
-        <input id="pick" type="file" multiple><label class="pick" for="pick">Dosya seç<small>Seçince hemen gönderilir</small></label>
-        <ul id="sent" aria-live="polite"></ul>
-        <h2>PC'den gelenler</h2><ul id="files"></ul>
-        <p id="none" class="s">PC'de Vortex'in Telefon penceresine dosya bırak, burada çıkar.</p>
-        <details><summary>Bağlantı gönder</summary><p>İndirme bilgisayarda onaylanınca başlar.</p>
-        <form method="post"><input name="url" type="url" inputmode="url" aria-label="Bağlantı" required maxlength="{maxUrl}" placeholder="https://…" autocomplete="off"><button type="submit">Gönder</button><p id="linkInfo" class="s" role="status"></p></form></details>
-        </main><script nonce="{nonce}">
-        const base='/s/{token}',$=id=>document.getElementById(id),queue=[];let busy=false,shown='';
-        const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
-        const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':n<1073741824?(n/1048576).toFixed(1).replace('.',',')+' MB':(n/1073741824).toFixed(2).replace('.',',')+' GB';
-        const online=ok=>{$('state').textContent=ok?"PC'ye bağlı":'Bağlantı yok';$('state').className=ok?'':'off'};
-        $('pick').onchange=e=>{for(const file of e.target.files){
-          const row=el('li'),box=el('div','n',file.name),info=el('span','s','Sırada');box.style.flex='1';box.append(info);row.append(box);$('sent').prepend(row);queue.push({file,box,info})}
-          e.target.value='';next()};
-        function next(){
-          if(busy||!queue.length)return;busy=true;
-          const {file,box,info}=queue.shift(),bar=el('progress'),x=new XMLHttpRequest();
-          const done=(cls,text)=>{bar.remove();info.className='s '+cls;info.textContent=text;busy=false;next()};
-          if(file.size>{maxFile})return done('bad','Dosya 2 GB sınırından büyük.');
-          bar.max=1;bar.value=0;bar.setAttribute('aria-label',file.name);box.append(bar);info.textContent='Gönderiliyor';
-          x.open('POST',base+'/upload?name='+encodeURIComponent(file.name));
-          x.setRequestHeader('Content-Type','application/octet-stream');
-          x.upload.onprogress=e=>{if(e.total){bar.value=e.loaded/e.total;info.textContent='%'+Math.floor(100*e.loaded/e.total)}};
-          x.onload=()=>{online(true);if(x.status!==200)return done('bad',x.status===507?"PC'ye yazılamadı. Diskte yer olduğundan emin ol.":'Gönderilemedi. Tekrar dene.');
-            const r=JSON.parse(x.responseText);done('ok',"✓ PC'de: "+r.folder+(r.name===file.name?'':'\\'+r.name))};
-          x.onerror=()=>{online(false);done('bad','Bağlantı koptu. Tekrar dene.')};
-          x.send(file)}
-        document.forms[0].onsubmit=async e=>{
-          e.preventDefault();const input=e.target.url,info=$('linkInfo');info.className='s';info.textContent='Gönderiliyor';
-          try{const r=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:input.value})});
-            if(r.ok){input.value='';info.className='s ok';info.textContent='✓ Gönderildi, bilgisayarda onayla.'}
-            else{info.className='s bad';info.textContent='Yalnızca http:// veya https:// bağlantıları gönderilebilir.'}
-          }catch{info.className='s bad';info.textContent='Bağlantı koptu. Tekrar dene.'}};
-        async function refresh(){
-          if(document.hidden)return;
-          try{const r=await fetch(base+'/files',{cache:'no-store'});if(!r.ok)throw 0;const text=await r.text();online(true);
-            if(text===shown)return;shown=text;const list=JSON.parse(text);$('none').hidden=list.length>0;
-            $('files').replaceChildren(...list.map(f=>{const row=el('li'),box=el('div','n',f.name),get=el('a','get','İndir');box.append(el('span','s',size(f.size)));
-              get.href=base+'/files/'+f.id;get.setAttribute('aria-label',f.name+' indir');row.append(box,get);return row}))
-          }catch{if(!busy)online(false)}}
-        refresh();setInterval(refresh,5000);document.addEventListener('visibilitychange',refresh);
-        </script></body></html>
-        """;
+    // Embedded files under Network/PhonePage.
+    private static readonly string PhonePage = Encoding.UTF8.GetString(ReadResource("page.html"));
+    private static readonly byte[] PhoneIcon = ReadResource("icon.png");
+
+    private static byte[] ReadResource(string name)
+    {
+        using var stream = typeof(VortexSendServer).Assembly.GetManifestResourceStream("PhonePage." + name)!;
+        var bytes = new byte[stream.Length];
+        stream.ReadExactly(bytes);
+        return bytes;
+    }
 
     public static string BuildSentPage(string url, string token) => Page("Gönderildi",
         "<h1>Gönderildi ✓</h1><p>Bilgisayarda onayla.</p><p class=\"u\">" + WebUtility.HtmlEncode(url) + "</p>" +
@@ -217,10 +160,10 @@ public sealed class VortexSendServer : IDisposable
     private static string Page(string title, string body) =>
         "<!doctype html><html lang=\"tr\"><head><meta charset=\"utf-8\">" +
         "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + WebUtility.HtmlEncode(title) + "</title>" +
-        "<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px}" +
+        "<style>body{font-family:system-ui,sans-serif;background:#1e2022;color:#f0ece1;margin:0;padding:24px}" +
         "main{max-width:480px;margin:0 auto}h1{font-size:22px}input,button{width:100%;box-sizing:border-box;font-size:17px;" +
-        "padding:14px;border-radius:10px;border:1px solid #334155;margin-top:10px}input{background:#1e293b;color:#e2e8f0}" +
-        "button{background:#6366f1;color:#fff;border:0;font-weight:600}.u{word-break:break-all;color:#94a3b8}a{color:#a5b4fc}</style>" +
+        "padding:14px;border-radius:10px;border:1px solid #383d42;margin-top:10px}input{background:#282b2f;color:#f0ece1}" +
+        "button{background:#a9bd90;color:#1e2416;border:0;font-weight:600}.u{word-break:break-all;color:#a9afb4}a{color:#a9bd90}</style>" +
         "</head><body><main>" + body + "</main></body></html>";
 
     // ---------------------------------------------------------------- connection handling
@@ -328,18 +271,19 @@ public sealed class VortexSendServer : IDisposable
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(slash < 0 ? path : path[..slash]), _tokenBytes))
             return NotFound();
         bool isFile = route.StartsWith("files/", StringComparison.Ordinal);
-        if (route is not ("" or "files" or "upload") && !isFile) return NotFound();
+        if (route is not ("" or "files" or "upload" or "icon.png") && !isFile) return NotFound();
         if (route == "upload" && _uploadFolder == null) return NotFound();
 
         if (method == "GET" && route == "")
         {
             string nonce = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
-            return Respond(200, "OK", "text/html; charset=utf-8", BuildPage(Token, nonce), csp: $"{Csp}; script-src 'nonce-{nonce}'; connect-src 'self'");
+            return Respond(200, "OK", "text/html; charset=utf-8", BuildPage(Token, nonce), csp: $"{Csp}; script-src 'nonce-{nonce}'; connect-src 'self'; img-src 'self'");
         }
+        if (method == "GET" && route == "icon.png") return Respond(200, "OK", "image/png", PhoneIcon);
         if (method == "GET" && route == "files")
             return Respond(200, "OK", "application/json", JsonSerializer.Serialize(_outbox.Items.Select(i => new { id = i.Id, name = i.Name, size = i.Size })));
         if (method == "GET" && isFile) return await SendFileAsync(stream, route["files/".Length..], deadline);
-        if (method != "POST" || route == "files" || isFile) return Respond(405, "Method Not Allowed", "text/plain; charset=utf-8", "", "Allow: GET, POST\r\n");
+        if (method != "POST" || route is "files" or "icon.png" || isFile) return Respond(405, "Method Not Allowed", "text/plain; charset=utf-8", "", "Allow: GET, POST\r\n");
 
         if (headers.TryGetValue("Origin", out var origin) && origin != $"{_scheme}://{_expectedHost}")
             return Error(403, "Forbidden", "İzin verilmeyen kaynak.");
@@ -505,9 +449,11 @@ public sealed class VortexSendServer : IDisposable
     private static byte[] Error(int status, string reason, string message) =>
         Respond(status, reason, "text/html; charset=utf-8", BuildErrorPage(message));
 
-    private static byte[] Respond(int status, string reason, string contentType, string body, string extraHeaders = "", string csp = Csp)
+    private static byte[] Respond(int status, string reason, string contentType, string body, string extraHeaders = "", string csp = Csp) =>
+        Respond(status, reason, contentType, Encoding.UTF8.GetBytes(body), extraHeaders, csp);
+
+    private static byte[] Respond(int status, string reason, string contentType, byte[] bodyBytes, string extraHeaders = "", string csp = Csp)
     {
-        byte[] bodyBytes = Encoding.UTF8.GetBytes(body);
         byte[] headBytes = Head(status, reason, contentType, bodyBytes.Length, csp, extraHeaders);
         var result = new byte[headBytes.Length + bodyBytes.Length];
         headBytes.CopyTo(result, 0);

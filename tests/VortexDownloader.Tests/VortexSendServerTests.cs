@@ -311,7 +311,7 @@ public class VortexSendServerTests : IDisposable
         using var server = StartTls(cert);
         var (response, thumbprint) = await SendTlsAsync(server, $"GET /s/{server.Token} HTTP/1.1\r\nHost: 127.0.0.1:{server.Port}\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 200", response);
-        Assert.EndsWith("</html>", response);
+        Assert.EndsWith("</html>", response.TrimEnd());
         Assert.Equal(PhoneCertificate.Fingerprint(cert), thumbprint);
     }
 

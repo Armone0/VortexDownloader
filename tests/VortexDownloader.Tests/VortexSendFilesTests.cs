@@ -263,6 +263,16 @@ public sealed class VortexSendFilesTests : IDisposable
     }
 
     [Fact]
+    public async Task Icon_IsServedOnlyWithTheToken()
+    {
+        var (head, body) = await GetAsync("/icon.png");
+        Assert.StartsWith("HTTP/1.1 200", head);
+        Assert.Contains("Content-Type: image/png", head);
+        Assert.True(body.AsSpan().StartsWith<byte>([0x89, (byte)'P', (byte)'N', (byte)'G']));
+        Assert.StartsWith("HTTP/1.1 404", (await SendAsync(_server, Head(_server, "GET", "/icon.png", token: new string('0', 32)))).Head);
+    }
+
+    [Fact]
     public void Outbox_IgnoresFoldersAndDuplicates()
     {
         Assert.Null(_outbox.Add(_root));
@@ -287,6 +297,7 @@ public sealed class VortexSendFilesTests : IDisposable
             Assert.DoesNotContain("innerHTML", page);
             // Chromium cancels <a download> when the certificate warning was clicked through; a plain link works.
             Assert.DoesNotContain("'download'", page);
+            Assert.DoesNotMatch(@"\{(token|nonce|maxUrl|maxFile)\}", page);
             return nonce;
         }
         Assert.NotEqual(await NonceAsync(), await NonceAsync());

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1e2022" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f4ed" media="(prefers-color-scheme: light)">
+<title>Vortex</title>
+<link rel="icon" type="image/png" sizes="192x192" href="/s/{token}/icon.png">
+<link rel="apple-touch-icon" href="/s/{token}/icon.png">
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ed;--card:#fff;--line:#e2ddd0;--text:#23272a;--soft:#5d6569;--sage:#55693f;--on-sage:#fff;--sage-tint:#e6ecdc;--clay:#a04f35;--clay-tint:#f6e3db;--gray-tint:#e9e6dd}
+@media(prefers-color-scheme:dark){:root{--bg:#1e2022;--card:#282b2f;--line:#383d42;--text:#f0ece1;--soft:#a9afb4;--sage:#a9bd90;--on-sage:#1e2416;--sage-tint:#343c2f;--clay:#e2a68f;--clay-tint:#43322c;--gray-tint:#363a3f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:520px;margin:0 auto;padding:max(20px,env(safe-area-inset-top)) 18px calc(130px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{display:flex;align-items:center;gap:14px}
+header img{width:52px;height:52px}
+h1{font-size:24px;line-height:1.15;margin:0;letter-spacing:-.01em}
+#state{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--soft)}
+#state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sage)}
+#state.off{color:var(--clay)}#state.off::before{background:var(--clay)}
+h2{font-size:15px;font-weight:600;color:var(--soft);margin:30px 2px 10px}
+.list{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.list:empty{display:none}
+.list li+li{border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;gap:13px;padding:13px 14px;min-height:70px;color:inherit;text-decoration:none}
+a.row:active{background:var(--gray-tint)}
+.type{flex:none;width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--gray-tint);color:var(--soft)}
+.type.pdf{background:var(--clay-tint);color:var(--clay)}.type.img{background:var(--sage-tint);color:var(--sage)}
+.body{flex:1;min-width:0}
+.name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-weight:500}
+.info{display:block;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+.info.ok{color:var(--sage)}.info.bad{color:var(--clay)}
+.get{color:var(--sage)}
+progress{appearance:none;display:block;width:100%;height:5px;margin-top:8px;border:0;border-radius:5px;overflow:hidden;background:var(--gray-tint)}
+progress::-webkit-progress-bar{background:var(--gray-tint)}progress::-webkit-progress-value{background:var(--sage);transition:width .2s}progress::-moz-progress-bar{background:var(--sage)}
+.empty{margin:0;padding:26px 22px;border:1.5px dashed var(--line);border-radius:18px;text-align:center;color:var(--soft);font-size:15px}
+.empty b{display:block;color:var(--text);font-weight:600;font-size:16px;margin-bottom:3px}
+details{margin-top:30px;background:var(--card);border:1px solid var(--line);border-radius:18px}
+summary{display:flex;align-items:center;gap:13px;padding:16px;list-style:none;font-weight:500;cursor:pointer}
+summary::-webkit-details-marker{display:none}summary svg:first-child{color:var(--soft)}summary .chev{margin-left:auto;color:var(--soft)}
+details[open] .chev{transform:rotate(180deg)}
+form{padding:0 16px 16px}form p{margin:0 0 10px;font-size:14px;color:var(--soft)}
+.field{display:flex;gap:8px}
+input[type=url]{flex:1;min-width:0;font:inherit;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+input[type=url]::placeholder{color:var(--soft)}
+button{font:inherit;font-weight:600;padding:12px 16px;border:0;border-radius:12px;background:var(--sage-tint);color:var(--sage)}
+#linkInfo{margin:10px 0 0}#linkInfo:empty{display:none}
+.dock{position:fixed;inset:auto 0 0;padding:14px 18px calc(16px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+#pick{position:absolute;opacity:0;width:1px;height:1px}
+.send{display:flex;align-items:center;justify-content:center;gap:10px;max-width:484px;margin:0 auto;min-height:60px;border-radius:18px;background:var(--sage);color:var(--on-sage);font-size:18px;font-weight:650;cursor:pointer}
+.send:active{transform:scale(.985)}
+#pick:focus-visible+.send,a:focus-visible,button:focus-visible,summary:focus-visible,input[type=url]:focus-visible{outline:3px solid var(--clay);outline-offset:2px}
+a.row:focus-visible{outline-offset:-3px;border-radius:18px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}.send:active{transform:none}}
+</style>
+</head>
+<body>
+<svg hidden>
+<symbol id="up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+<symbol id="chain" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+</svg>
+<main>
+<header><img src="/s/{token}/icon.png" alt="" width="52" height="52"><div><h1>Vortex</h1><span id="state" role="status">PC'ye bağlı</span></div></header>
+<section id="sentBox" hidden><h2>Gönderdiklerin</h2><ul id="sent" class="list" aria-live="polite"></ul></section>
+<h2>PC'den gelenler</h2>
+<ul id="files" class="list"></ul>
+<p id="none" class="empty"><b>PC'den dosya bekleniyor</b>Vortex'in Telefon penceresine sürüklediğin dosyalar burada çıkar.</p>
+<details><summary><svg aria-hidden="true"><use href="#chain"/></svg>PC'ye bağlantı gönder<svg class="chev" aria-hidden="true"><use href="#chev"/></svg></summary>
+<form method="post"><p>İndirme, bilgisayarda onaylayınca başlar.</p>
+<div class="field"><input name="url" type="url" inputmode="url" aria-label="Bağlantı" required maxlength="{maxUrl}" placeholder="https://…" autocomplete="off"><button type="submit">Gönder</button></div>
+<p id="linkInfo" class="info" role="status"></p></form></details>
+</main>
+<div class="dock"><input id="pick" type="file" multiple><label class="send" for="pick"><svg aria-hidden="true"><use href="#up"/></svg>PC'ye dosya gönder</label></div>
+<script nonce="{nonce}">
+const base='/s/{token}',$=id=>document.getElementById(id),queue=[];let busy=false,shown='';
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(0)+' KB':n<1073741824?(n/1048576).toFixed(1).replace('.',',')+' MB':(n/1073741824).toFixed(2).replace('.',',')+' GB';
+const online=ok=>{$('state').textContent=ok?"PC'ye bağlı":"PC'ye ulaşılamıyor";$('state').className=ok?'':'off'};
+const images=['jpg','jpeg','png','gif','webp','heic','heif','svg','bmp'];
+function fileRow(tag,name,text){
+  const dot=name.lastIndexOf('.'),ext=dot>0?name.slice(dot+1).toLowerCase():'';
+  const row=el(tag,'row'),type=el('span','type '+(ext==='pdf'?'pdf':images.includes(ext)?'img':''),ext&&ext.length<6?ext.toUpperCase():'DOSYA');
+  const body=el('span','body'),info=el('span','info',text);
+  type.setAttribute('aria-hidden','true');if(!ext||ext.length>5)type.style.fontSize='9px';
+  body.append(el('span','name',name),info);row.append(type,body);return {row,body,info}}
+function icon(id,cls){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),use=document.createElementNS(ns,'use');
+  use.setAttribute('href','#'+id);svg.setAttribute('class',cls);svg.setAttribute('aria-hidden','true');svg.append(use);return svg}
+$('pick').onchange=e=>{
+  for(const file of e.target.files){const li=el('li'),r=fileRow('div',file.name,'Sırada');li.append(r.row);$('sent').prepend(li);queue.push({file,...r})}
+  $('sentBox').hidden=!$('sent').children.length;e.target.value='';scrollTo({top:0});next()};
+function next(){
+  if(busy||!queue.length)return;busy=true;
+  const {file,body,info}=queue.shift(),bar=el('progress'),x=new XMLHttpRequest();
+  const done=(cls,text)=>{bar.remove();info.className='info '+cls;info.textContent=text;busy=false;next()};
+  if(file.size>{maxFile})return done('bad','2 GB sınırından büyük, gönderilmedi.');
+  bar.max=1;bar.value=0;bar.setAttribute('aria-label',file.name);body.append(bar);info.textContent='Gönderiliyor';
+  x.open('POST',base+'/upload?name='+encodeURIComponent(file.name));
+  x.setRequestHeader('Content-Type','application/octet-stream');
+  x.upload.onprogress=e=>{if(e.total){bar.value=e.loaded/e.total;info.textContent='%'+Math.floor(100*e.loaded/e.total)+' · '+size(file.size)}};
+  x.onload=()=>{online(true);if(x.status!==200)return done('bad',x.status===507?"PC'ye yazılamadı. Diskte yer olduğundan emin ol.":'Gönderilemedi. Tekrar dene.');
+    const r=JSON.parse(x.responseText);done('ok',"✓ PC'de: "+r.folder+(r.name===file.name?'':'\\'+r.name))};
+  x.onerror=()=>{online(false);done('bad','Bağlantı koptu. Tekrar dene.')};
+  x.send(file)}
+document.forms[0].onsubmit=async e=>{
+  e.preventDefault();const input=e.target.url,info=$('linkInfo');info.className='info';info.textContent='Gönderiliyor';
+  try{const r=await fetch(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:input.value})});
+    if(r.ok){input.value='';info.className='info ok';info.textContent='✓ Gönderildi, bilgisayarda onayla.'}
+    else{info.className='info bad';info.textContent='Yalnızca http:// veya https:// bağlantıları gönderilebilir.'}
+  }catch{info.className='info bad';info.textContent='Bağlantı koptu. Tekrar dene.'}};
+async function refresh(){
+  if(document.hidden)return;
+  try{const r=await fetch(base+'/files',{cache:'no-store'});if(!r.ok)throw 0;const text=await r.text();online(true);
+    if(text===shown)return;shown=text;const list=JSON.parse(text);$('none').hidden=list.length>0;
+    // Plain links on purpose: Chromium cancels links with the download attribute after a clicked-through certificate warning.
+    $('files').replaceChildren(...list.map(f=>{const li=el('li'),r=fileRow('a',f.name,size(f.size));
+      r.row.href=base+'/files/'+f.id;r.row.setAttribute('aria-label',f.name+' indir, '+size(f.size));r.row.append(icon('down','get'));li.append(r.row);return li}))
+  }catch{if(!busy)online(false)}}
+refresh();setInterval(refresh,5000);document.addEventListener('visibilitychange',refresh);
+</script>
+</body>
+</html>
