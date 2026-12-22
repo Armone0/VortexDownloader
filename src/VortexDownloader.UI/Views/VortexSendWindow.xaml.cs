@@ -23,6 +23,12 @@ public partial class VortexSendWindow : Window
         Refresh();
     }
 
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        ThemeManager.ApplyDwmDarkMode(this, ThemeManager.CurrentTheme == "Dark");
+    }
+
     private void Refresh()
     {
         EnabledCheck.IsChecked = AppSettings.Current.PhoneLinkEnabled;
@@ -61,7 +67,12 @@ public partial class VortexSendWindow : Window
         return image;
     }
 
-    private void Enabled_Click(object sender, RoutedEventArgs e) => _link.SetEnabled(EnabledCheck.IsChecked == true);
+    // Checked/Unchecked instead of Click: screen readers toggle without a click. Refresh() also lands here, hence the guard.
+    private void Enabled_Changed(object sender, RoutedEventArgs e)
+    {
+        bool enabled = EnabledCheck.IsChecked == true;
+        if (enabled != AppSettings.Current.PhoneLinkEnabled) _link.SetEnabled(enabled);
+    }
 
     private void Forget_Click(object sender, RoutedEventArgs e)
     {

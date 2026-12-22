@@ -146,6 +146,7 @@ public sealed class VortexSendServer : IDisposable
         h1{font-size:22px;margin:0}h2{font-size:16px;margin:28px 0 4px}
         #state{font-size:13px;padding:4px 10px;border-radius:8px;background:#14532d;color:#bbf7d0}
         #state.off{background:#7f1d1d;color:#fecaca}
+        [hidden]{display:none!important}
         #pick{position:absolute;opacity:0;width:1px;height:1px}
         .pick{display:block;margin-top:16px;padding:26px 16px;border-radius:14px;background:#4f46e5;color:#fff;text-align:center;font-size:19px;font-weight:600}
         .pick small{display:block;font-size:14px;font-weight:400}

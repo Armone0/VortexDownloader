@@ -10,6 +10,40 @@
         UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="Segoe UI Variable, Segoe UI, sans-serif">
     <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Background" Value="{DynamicResource ButtonSecondaryBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ButtonSecondaryBorderBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ButtonSecondaryFgBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="14,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="border" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="border" Property="Opacity" Value="0.72"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource AccentHighlightBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="Note" TargetType="TextBlock">
             <Setter Property="FontSize" Value="11.5"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
@@ -35,7 +69,7 @@
         </Grid.ColumnDefinitions>
 
         <StackPanel>
-            <CheckBox x:Name="EnabledCheck" Click="Enabled_Click" VerticalContentAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}">
+            <CheckBox x:Name="EnabledCheck" Checked="Enabled_Changed" Unchecked="Enabled_Changed" VerticalContentAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}">
                 <TextBlock Text="Telefon bağlantısını aç" FontSize="14" FontWeight="SemiBold" Margin="4,0,0,0"/>
             </CheckBox>
             <TextBlock Style="{StaticResource Note}" Margin="0,8,0,0"
@@ -54,7 +88,7 @@
                          AutomationProperties.Name="Telefon sayfasının adresi"
                          Background="{DynamicResource InputBackgroundBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
                          BorderBrush="{DynamicResource CardBorderBrush}"/>
-                <Button Content="Telefonu unut" HorizontalAlignment="Left" Margin="0,8,0,0" Padding="12,0" Height="30" Click="Forget_Click"
+                <Button Content="Telefonu unut" HorizontalAlignment="Left" Margin="0,8,0,0" Click="Forget_Click"
                         ToolTip="Eski QR kodu ve adresi geçersiz kılar"/>
             </StackPanel>
         </StackPanel>
@@ -65,7 +99,7 @@
                     BorderBrush="{DynamicResource AccentHighlightBrush}" Background="{DynamicResource CardBackgroundBrush}">
                 <StackPanel HorizontalAlignment="Center">
                     <TextBlock Text="Dosyaları buraya sürükle" FontSize="13" HorizontalAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                    <Button Content="Dosya seç" Margin="0,10,0,0" MinWidth="110" Height="32" HorizontalAlignment="Center" Click="Pick_Click"/>
+                    <Button Content="Dosya seç" Margin="0,10,0,0" MinWidth="110" HorizontalAlignment="Center" Click="Pick_Click"/>
                 </StackPanel>
             </Border>
             <TextBlock x:Name="StatusText" Style="{StaticResource Note}" Margin="0,6,0,0" Text="Telefondaki sayfada çıkar, oradan indirirsin."/>
@@ -74,7 +108,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <DockPanel Margin="0,3">
-                                <Button DockPanel.Dock="Right" Content="Kaldır" Tag="{Binding Id}" Click="Remove_Click" Height="28" Padding="10,0" Margin="8,0,4,0"/>
+                                <Button DockPanel.Dock="Right" Content="Kaldır" Tag="{Binding Id}" Click="Remove_Click" Margin="8,0,4,0"/>
                                 <TextBlock Text="{Binding Name}" ToolTip="{Binding Path}" Style="{StaticResource FileName}"/>
                             </DockPanel>
                         </DataTemplate>
@@ -83,7 +117,7 @@
             </ScrollViewer>
 
             <DockPanel Margin="0,18,0,0">
-                <Button DockPanel.Dock="Right" Content="Klasörü aç" Height="28" Padding="10,0" Margin="8,0,4,0" Click="OpenInbox_Click"/>
+                <Button DockPanel.Dock="Right" Content="Klasörü aç" Margin="8,0,4,0" Click="OpenInbox_Click"/>
                 <TextBlock Style="{StaticResource Section}" Text="Telefondan gelenler" VerticalAlignment="Center"/>
             </DockPanel>
             <TextBlock x:Name="InboxText" Style="{StaticResource Note}" Margin="0,2,0,0"/>
@@ -92,7 +126,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <DockPanel Margin="0,3">
-                                <Button DockPanel.Dock="Right" Content="Klasörde göster" Tag="{Binding FullName}" Click="Show_Click" Height="28" Padding="10,0" Margin="8,0,4,0"/>
+                                <Button DockPanel.Dock="Right" Content="Klasörde göster" Tag="{Binding FullName}" Click="Show_Click" Margin="8,0,4,0"/>
                                 <TextBlock Text="{Binding Name}" ToolTip="{Binding FullName}" Style="{StaticResource FileName}"/>
                             </DockPanel>
                         </DataTemplate>
@@ -113,7 +147,7 @@
                                Text="Windows Güvenlik Duvarı izin isterse, kullandığın ağ türü (Özel ya da Ortak) için izin ver."/>
                 </StackPanel>
             </Expander>
-            <Button Content="Kapat" IsCancel="True" HorizontalAlignment="Right" Margin="0,16,0,0" MinWidth="92" Height="34" Click="Close_Click"/>
+            <Button Content="Kapat" IsCancel="True" HorizontalAlignment="Right" Margin="0,16,0,0" MinWidth="92" Click="Close_Click"/>
         </StackPanel>
     </Grid>
 </Window>
