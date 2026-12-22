@@ -4,7 +4,7 @@ Tüm sürüm güncellemeleri, hata düzeltmeleri ve planlanan yol haritası [Sem
 
 ---
 
-## [Yayımlanmadı]
+## [1.10.0] - 2026-12-22
 
 ### Yeni
 - **Telefonla iki yönlü dosya aktarımı:** "Telefondan gönder" artık "Telefon". QR kodu bir kez okut, sayfayı ana ekrana ekle; telefona uygulama gerekmez. Telefondan gelen dosyalar indirme klasöründeki `Telefon` klasörüne kaydedilir (üzerine yazmadan, dosya başına en fazla 2 GB) ve bildirime tıklayınca klasörde gösterilir. PC'den göndermek için dosyayı Telefon penceresine sürükle.

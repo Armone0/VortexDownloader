@@ -157,6 +157,7 @@ dotnet publish src/VortexDownloader.UI -c Release -r win-x64 --self-contained tr
 
 ## 🗺️ Roadmap
 
+- [x] Two-way file transfer with your phone (v1.10)
 - [x] Update notice, clipboard links, proxy, site logins, Firefox (experimental) (v1.9.2)
 - [x] PS4 PKG info, GitHub release picker, send from phone (QR), scheduler, memory soak test (v1.9)
 - [x] ZIP & RAR file picking, multi-mirror, game mode (v1.8)
