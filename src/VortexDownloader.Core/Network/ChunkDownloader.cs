@@ -239,7 +239,8 @@ public class ChunkDownloader
                 if (bytesRead == 0)
                 {
                     // Stream ended
-                    if (chunk.EndPos < 0 || chunk.CurrentPos >= chunk.EndPos)
+                    // CurrentPos is the next byte to write, so CurrentPos == EndPos still misses the last byte.
+                    if (chunk.EndPos < 0 || chunk.CurrentPos > chunk.EndPos)
                     {
                         chunk.IsCompleted = true;
                     }
