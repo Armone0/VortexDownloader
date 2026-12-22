@@ -149,6 +149,26 @@ public static class ZipEntryExtractor
         }
     }
 
+    /// <summary>Moves a finished file into <paramref name="folder"/> under a free name; never overwrites. Returns the final path.</summary>
+    internal static string MoveToUniqueName(string sourcePath, string folder, string fileName)
+    {
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        string ext = Path.GetExtension(fileName);
+        for (int i = 0; ; i++)
+        {
+            string candidate = Path.Combine(folder, i == 0 ? fileName : $"{stem} ({i}){ext}");
+            try
+            {
+                File.Move(sourcePath, candidate, overwrite: false);
+                return candidate;
+            }
+            catch (Exception ex) when ((ex is IOException or UnauthorizedAccessException) && (File.Exists(candidate) || Directory.Exists(candidate)))
+            {
+                // Name taken; try the next suffix.
+            }
+        }
+    }
+
     private static string DescribeMethod(int method) => method switch
     {
         9 => "Deflate64",

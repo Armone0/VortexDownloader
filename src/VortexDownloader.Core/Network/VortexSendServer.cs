@@ -6,11 +6,12 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
+using VortexDownloader.Core.Common;
 
 namespace VortexDownloader.Core.Network;
 
 /// <summary>
-/// "Vortex Send": a tiny HTTP/1.1 server on the LAN that lets a phone hand a link to the PC.
+/// "Vortex Send": a tiny HTTP/1.1 server on the LAN that lets a phone swap files with the PC and hand it links.
 /// The app always runs it over HTTPS with its own certificate. Every link still has to be confirmed on the PC.
 /// Defenses: random 128-bit path token (constant-time compare; no lockout, which would let any LAN device switch it off),
 /// RFC1918 clients only, strict size/time/connection caps, no keep-alive, escaped HTML, strict CSP.
@@ -21,7 +22,10 @@ public sealed class VortexSendServer : IDisposable
     public const int MaxBodyBytes = 8 * 1024;
     public const int MaxUrlLength = 4 * 1024;
     public const int MaxConnections = 8;
+    public const long MaxUploadBytes = 2L * 1024 * 1024 * 1024;
     public static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(5);
+    /// <summary>File bodies have no total limit, only this one between two reads or writes.</summary>
+    public static readonly TimeSpan TransferIdleTimeout = TimeSpan.FromSeconds(30);
 
     private const string Csp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
@@ -33,6 +37,8 @@ public sealed class VortexSendServer : IDisposable
     private readonly byte[] _tokenBytes;
     private readonly X509Certificate2? _certificate;
     private readonly string _scheme;
+    private readonly Func<string>? _uploadFolder;
+    private readonly Action<string>? _onFile;
     private string _expectedHost = "";
     private Task? _acceptLoop;
     private int _active;
@@ -46,13 +52,18 @@ public sealed class VortexSendServer : IDisposable
     /// <param name="isAllowedClient">Client address filter; defaults to <see cref="IsPrivateAddress"/>. Tests inject a loopback filter.</param>
     /// <param name="port">0 picks a free port.</param>
     /// <param name="certificate">Owned by the caller. Without one the server speaks plain HTTP, which only tests do.</param>
+    /// <param name="uploadFolder">Where files from the phone go; asked per upload. Null turns uploads off.</param>
+    /// <param name="onFile">Full path of a finished upload, from a worker thread.</param>
     public VortexSendServer(IPAddress bindAddress, Action<string> onUrl, Func<IPAddress, bool>? isAllowedClient = null,
-        int port = 0, string? token = null, X509Certificate2? certificate = null)
+        int port = 0, string? token = null, X509Certificate2? certificate = null,
+        Func<string>? uploadFolder = null, Action<string>? onFile = null)
     {
         _bindAddress = bindAddress;
         _onUrl = onUrl;
         _isAllowedClient = isAllowedClient ?? IsPrivateAddress;
         _certificate = certificate;
+        _uploadFolder = uploadFolder;
+        _onFile = onFile;
         _scheme = certificate == null ? "http" : "https";
         Token = token ?? PhoneCertificate.NewToken();
         _tokenBytes = Encoding.ASCII.GetBytes(Token);
@@ -175,7 +186,7 @@ public sealed class VortexSendServer : IDisposable
                 if (stream is SslStream handshake)
                     await handshake.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = _certificate }, deadline.Token);
 
-                byte[]? response = await ProcessAsync(stream, deadline.Token);
+                byte[]? response = await ProcessAsync(stream, deadline);
                 if (response == null) return;
                 await stream.WriteAsync(response, deadline.Token);
                 if (stream is SslStream tls) await tls.ShutdownAsync();
@@ -199,8 +210,9 @@ public sealed class VortexSendServer : IDisposable
         }
     }
 
-    private async Task<byte[]?> ProcessAsync(Stream stream, CancellationToken ct)
+    private async Task<byte[]?> ProcessAsync(Stream stream, CancellationTokenSource deadline)
     {
+        var ct = deadline.Token;
         // 1. Request line + headers, capped at MaxHeaderBytes.
         var buffer = new byte[MaxHeaderBytes];
         int length = 0, headerEnd = -1;
@@ -235,10 +247,16 @@ public sealed class VortexSendServer : IDisposable
 
         // 2. Path token: /s/{token}. 
         if (!target.StartsWith("/s/", StringComparison.Ordinal)) return NotFound();
-        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(target[3..]), _tokenBytes))
+        int queryStart = target.IndexOf('?');
+        string path = queryStart < 0 ? target[3..] : target[3..queryStart];
+        string query = queryStart < 0 ? "" : target[(queryStart + 1)..];
+        int slash = path.IndexOf('/');
+        string route = slash < 0 ? "" : path[(slash + 1)..];
+        if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(slash < 0 ? path : path[..slash]), _tokenBytes))
             return NotFound();
+        if (route != "" && !(route == "upload" && _uploadFolder != null)) return NotFound();
 
-        if (method == "GET") return Respond(200, "OK", "text/html; charset=utf-8", BuildFormPage());
+        if (method == "GET" && route == "") return Respond(200, "OK", "text/html; charset=utf-8", BuildFormPage());
         if (method != "POST") return Respond(405, "Method Not Allowed", "text/plain; charset=utf-8", "", "Allow: GET, POST\r\n");
 
         if (headers.TryGetValue("Origin", out var origin) && origin != $"{_scheme}://{_expectedHost}")
@@ -247,16 +265,25 @@ public sealed class VortexSendServer : IDisposable
         // 3. Body, capped at MaxBodyBytes. No chunked encoding.
         if (headers.ContainsKey("Transfer-Encoding")) return Error(400, "Bad Request", "Geçersiz istek.");
         if (!headers.TryGetValue("Content-Length", out var clText)) return Error(411, "Length Required", "Geçersiz istek.");
-        if (!int.TryParse(clText, System.Globalization.NumberStyles.None, null, out int contentLength))
+        if (!long.TryParse(clText, System.Globalization.NumberStyles.None, null, out long declaredLength))
             return Error(400, "Bad Request", "Geçersiz istek.");
-        if (contentLength > MaxBodyBytes) return Error(413, "Content Too Large", "Bağlantı çok uzun.");
+        string contentType = headers.GetValueOrDefault("Content-Type", "").Split(';')[0].Trim().ToLowerInvariant();
+
+        if (route == "upload")
+        {
+            if (contentType != "application/octet-stream") return Error(415, "Unsupported Media Type", "Geçersiz istek.");
+            if (declaredLength > MaxUploadBytes) return Error(413, "Content Too Large", "Dosya çok büyük.");
+            return await ReceiveFileAsync(stream, ReadFormField(query, "name"), declaredLength, buffer.AsMemory(headerEnd + 4, length - (headerEnd + 4)), deadline);
+        }
+
+        if (declaredLength > MaxBodyBytes) return Error(413, "Content Too Large", "Bağlantı çok uzun.");
+        int contentLength = (int)declaredLength;
 
         var body = new byte[contentLength];
         int have = Math.Min(length - (headerEnd + 4), contentLength);
         Array.Copy(buffer, headerEnd + 4, body, 0, have);
         await stream.ReadExactlyAsync(body.AsMemory(have), ct);
 
-        string contentType = headers.GetValueOrDefault("Content-Type", "").Split(';')[0].Trim().ToLowerInvariant();
         bool json = contentType == "application/json";
         string? rawUrl;
         if (json)
@@ -287,6 +314,59 @@ public sealed class VortexSendServer : IDisposable
         return json
             ? Respond(200, "OK", "application/json", "{\"status\":\"sent\",\"message\":\"Gönderildi, bilgisayarda onayla\"}")
             : Respond(200, "OK", "text/html; charset=utf-8", BuildSentPage(url, Token));
+    }
+
+    private async Task<byte[]?> ReceiveFileAsync(Stream stream, string? rawName, long length, ReadOnlyMemory<byte> first, CancellationTokenSource deadline)
+    {
+        string name = ZipEntryExtractor.GetSafeFileName(rawName ?? "");
+        if (name.Length > 200)
+        {
+            string ext = Path.GetExtension(name);
+            if (ext.Length > 20) ext = "";
+            name = name[..(200 - ext.Length)] + ext; // leaves room for " (1)" and ".part" under NTFS's 255
+        }
+
+        string? part = null;
+        SleepPreventer.StartPreventingSleep();
+        try
+        {
+            string folder = _uploadFolder!();
+            Directory.CreateDirectory(folder);
+            // Written as .part first, so a file with its real name is always complete.
+            var (partPath, file) = ZipEntryExtractor.CreateUniqueFile(folder, name + ".part");
+            part = partPath;
+            await using (file)
+            {
+                first = first[..(int)Math.Min(first.Length, length)];
+                await file.WriteAsync(first, deadline.Token);
+                var chunk = new byte[81920];
+                for (long left = length - first.Length; left > 0;)
+                {
+                    deadline.CancelAfter(TransferIdleTimeout);
+                    int n = await stream.ReadAsync(chunk.AsMemory(0, (int)Math.Min(chunk.Length, left)), deadline.Token);
+                    if (n == 0) return null; // phone went away
+                    await file.WriteAsync(chunk.AsMemory(0, n), deadline.Token);
+                    left -= n;
+                }
+            }
+
+            string saved = ZipEntryExtractor.MoveToUniqueName(part, folder, name);
+            part = null;
+            _onFile?.Invoke(saved);
+            deadline.CancelAfter(ReadTimeout);
+            // Only the last two folders: enough to find the file, without telling the phone the whole path.
+            string shown = Path.Combine(Path.GetFileName(Path.GetDirectoryName(folder)) ?? "", Path.GetFileName(folder));
+            return Respond(200, "OK", "application/json", JsonSerializer.Serialize(new { name = Path.GetFileName(saved), folder = shown }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return Error(507, "Insufficient Storage", "Dosya bilgisayara yazılamadı.");
+        }
+        finally
+        {
+            SleepPreventer.StopPreventingSleep();
+            if (part != null) { try { File.Delete(part); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        }
     }
 
     private static string? ReadFormField(string form, string name)
