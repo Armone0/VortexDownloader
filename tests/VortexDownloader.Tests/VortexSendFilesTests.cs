@@ -14,6 +14,7 @@ public sealed class VortexSendFilesTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "vortex-send-" + Guid.NewGuid().ToString("N"));
     private readonly string _inbox;
     private readonly ConcurrentQueue<string> _saved = new();
+    private readonly PhoneOutbox _outbox = new();
     private readonly VortexSendServer _server;
 
     public VortexSendFilesTests()
@@ -31,7 +32,7 @@ public sealed class VortexSendFilesTests : IDisposable
 
     private VortexSendServer Start(string inbox)
     {
-        var server = new VortexSendServer(IPAddress.Loopback, _ => { }, IPAddress.IsLoopback, uploadFolder: () => inbox, onFile: _saved.Enqueue);
+        var server = new VortexSendServer(IPAddress.Loopback, _ => { }, IPAddress.IsLoopback, uploadFolder: () => inbox, onFile: _saved.Enqueue, outbox: _outbox);
         server.Start();
         return server;
     }
@@ -166,5 +167,109 @@ public sealed class VortexSendFilesTests : IDisposable
         Assert.StartsWith("HTTP/1.1 507", head);
         var (page, _) = await SendAsync(server, Head(server, "GET", ""));
         Assert.StartsWith("HTTP/1.1 200", page);
+    }
+
+    // ---------------------------------------------------------------- PC -> phone
+
+    private PhoneOutboxItem Offer(string name, byte[] data)
+    {
+        string path = Path.Combine(_root, name);
+        File.WriteAllBytes(path, data);
+        return _outbox.Add(path)!;
+    }
+
+    private Task<(string Head, byte[] Body)> GetAsync(string sub) => SendAsync(_server, Head(_server, "GET", sub));
+
+    [Fact]
+    public async Task Files_ListsIdNameSize_NotPath()
+    {
+        var item = Offer("Şema.pdf", [1, 2, 3]);
+        var (head, body) = await GetAsync("/files");
+        Assert.StartsWith("HTTP/1.1 200", head);
+        var only = Assert.Single(JsonDocument.Parse(body).RootElement.EnumerateArray());
+        Assert.Equal(["id", "name", "size"], only.EnumerateObject().Select(p => p.Name).Order());
+        Assert.Equal((item.Id, "Şema.pdf", 3L), (only.GetProperty("id").GetString(), only.GetProperty("name").GetString(), only.GetProperty("size").GetInt64()));
+    }
+
+    [Fact]
+    public async Task File_Downloads_WithTurkishName()
+    {
+        byte[] data = RandomNumberGenerator.GetBytes(3 * 1024 * 1024);
+        var item = Offer("Şema ğ.pdf", data);
+        var (head, body) = await GetAsync("/files/" + item.Id);
+        Assert.StartsWith("HTTP/1.1 200", head);
+        Assert.Contains($"Content-Length: {data.Length}\r\n", head);
+        Assert.Contains("Content-Disposition: attachment; filename=\"dosya.pdf\"; filename*=UTF-8''%C5%9Eema%20%C4%9F.pdf", head);
+        Assert.Contains("X-Content-Type-Options: nosniff", head);
+        Assert.Equal(data, body);
+    }
+
+    [Fact]
+    public async Task File_Empty_Downloads()
+    {
+        var (head, body) = await GetAsync("/files/" + Offer("bos.txt", []).Id);
+        Assert.StartsWith("HTTP/1.1 200", head);
+        Assert.Empty(body);
+    }
+
+    [Theory]
+    [InlineData("/files/yok")]
+    [InlineData("/files/")]
+    [InlineData("/files/..%5C..%5Cx")]
+    [InlineData("/files/../../x")]
+    [InlineData("/baska")]
+    public async Task UnknownRoutes_Are404(string sub)
+    {
+        Offer("a.txt", [1]);
+        Assert.StartsWith("HTTP/1.1 404", (await GetAsync(sub)).Head);
+    }
+
+    [Fact]
+    public async Task File_DeletedOrRemoved_Is404_AndServerLives()
+    {
+        var deleted = Offer("a.txt", [1]);
+        File.Delete(deleted.Path);
+        Assert.StartsWith("HTTP/1.1 404", (await GetAsync("/files/" + deleted.Id)).Head);
+
+        var removed = Offer("b.txt", [1]);
+        _outbox.Remove(removed.Id);
+        Assert.StartsWith("HTTP/1.1 404", (await GetAsync("/files/" + removed.Id)).Head);
+        Assert.StartsWith("HTTP/1.1 200", (await GetAsync("")).Head);
+    }
+
+    [Fact]
+    public async Task Files_WrongToken_Is404()
+    {
+        var item = Offer("a.txt", [1]);
+        var (head, _) = await SendAsync(_server, Head(_server, "GET", "/files/" + item.Id, token: new string('0', 32)));
+        Assert.StartsWith("HTTP/1.1 404", head);
+    }
+
+    [Fact]
+    public void Outbox_IgnoresFoldersAndDuplicates()
+    {
+        Assert.Null(_outbox.Add(_root));
+        Assert.Null(_outbox.Add(Path.Combine(_root, "yok.txt")));
+        var item = Offer("a.txt", [1]);
+        Assert.Null(_outbox.Add(item.Path.ToUpperInvariant()));
+        Assert.Equal([item], _outbox.Items);
+    }
+
+    [Fact]
+    public async Task Page_ScriptUsesFreshNonce_AndKeepsLinkForm()
+    {
+        async Task<string> NonceAsync()
+        {
+            var (head, body) = await GetAsync("");
+            string page = Encoding.UTF8.GetString(body);
+            string nonce = System.Text.RegularExpressions.Regex.Match(head, "script-src 'nonce-([^']+)'").Groups[1].Value;
+            Assert.NotEmpty(nonce);
+            Assert.Contains("connect-src 'self'", head);
+            Assert.Contains($"<script nonce=\"{nonce}\">", page);
+            Assert.Contains("<form method=\"post\">", page);
+            Assert.DoesNotContain("innerHTML", page);
+            return nonce;
+        }
+        Assert.NotEqual(await NonceAsync(), await NonceAsync());
     }
 }
