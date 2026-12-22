@@ -201,7 +201,7 @@ public sealed class VortexSendServer : IDisposable
           try{const r=await fetch(base+'/files',{cache:'no-store'});if(!r.ok)throw 0;const text=await r.text();online(true);
             if(text===shown)return;shown=text;const list=JSON.parse(text);$('none').hidden=list.length>0;
             $('files').replaceChildren(...list.map(f=>{const row=el('li'),box=el('div','n',f.name),get=el('a','get','İndir');box.append(el('span','s',size(f.size)));
-              get.href=base+'/files/'+f.id;get.setAttribute('download','');get.setAttribute('aria-label',f.name+' indir');row.append(box,get);return row}))
+              get.href=base+'/files/'+f.id;get.setAttribute('aria-label',f.name+' indir');row.append(box,get);return row}))
           }catch{if(!busy)online(false)}}
         refresh();setInterval(refresh,5000);document.addEventListener('visibilitychange',refresh);
         </script></body></html>

@@ -285,6 +285,8 @@ public sealed class VortexSendFilesTests : IDisposable
             Assert.Contains($"<script nonce=\"{nonce}\">", page);
             Assert.Contains("<form method=\"post\">", page);
             Assert.DoesNotContain("innerHTML", page);
+            // Chromium cancels <a download> when the certificate warning was clicked through; a plain link works.
+            Assert.DoesNotContain("'download'", page);
             return nonce;
         }
         Assert.NotEqual(await NonceAsync(), await NonceAsync());
