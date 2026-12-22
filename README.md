@@ -44,7 +44,7 @@ Segmented downloads, browser capture, and file picking inside remote ZIP/RAR arc
 | 🗜️ **ZIP & RAR file picking** | Lists an archive's contents without downloading it. Picked files are fetched by Range, CRC-32 checked, and never overwrite existing files. RAR5 (RAR4 via the library, untested) and solid archives are supported. |
 | 🎮 **PS4 PKG info** | See a `.pkg`'s title, Title ID, content ID, version, required firmware, icon, file list and PARAM.SFO, even before downloading it. Unencrypted entries can be extracted; encrypted content is never decrypted. |
 | 🐙 **GitHub releases** | Paste a repo URL to browse its releases and pick assets. GitHub's SHA-256 digest is checked automatically after download. |
-| 📱 **Send from phone** | Scan a QR code and send a link from your phone on the same Wi-Fi. Off by default, runs only while the window is open (max 10 min), and every link needs your OK on the PC. |
+| 📱 **Phone link** | Swap files with your phone in both directions, with no app on the phone: scan a QR code once and add the page to your home screen. HTTPS, same network only, up to 2 GB per file, off by default. The page can also send links, which still need your OK on the PC. |
 | ⏰ **Scheduler & tools** | Start a download at a set time, check it against an expected SHA-256, remux video to MP4 or pull out the audio with ffmpeg, and sort downloads into folders by type. |
 | 🔁 **Expired-link resume** | When a signed link expires, the downloaded data is kept. Download the file again from the page and Vortex continues where it stopped, checking the size and ETag/Last-Modified first. |
 | 🎮 **Game mode** | While a fullscreen game, film or presentation runs, downloads slow to 256 KB/s – 1 MB/s. Your own limit comes back afterwards. |
@@ -100,7 +100,7 @@ If the app is closed, the browser downloads the file normally. Nothing is lost.
 - **Safe file writes.** File names are sanitized, archive paths can't escape the target folder (zip-slip protection), existing files are never overwritten, and decompressed output has a size cap.
 - **Cookies stay with their site.** In multi-mirror downloads, the main site's cookies and referrer are never sent to other mirror hosts.
 - **Update check and clipboard watching.** The update check only fetches the latest version number from GitHub (at most once a day), never downloads or runs anything, and can be turned off in Settings. Clipboard link watching is off by default and always asks before downloading.
-- **Send from phone is opt-in.** It listens on your private LAN address only while its window is open, needs a fresh random token, accepts only private-network clients, and never downloads without your confirmation.
+- **The phone link is opt-in.** Once you turn it on, it listens on your private LAN address for as long as Vortex runs. Traffic is encrypted with a certificate made on your PC, so the phone shows a warning the first time; the window shows the fingerprint to compare. Only private-network clients that know the random 128-bit address get in. They can save files to the `Telefon` folder in your downloads without a prompt (never overwriting, not scanned by Defender on arrival) and download only the files you offered. Links still need your confirmation. "Telefonu unut" revokes the old address.
 
 Found a vulnerability? Please open a private security advisory on GitHub instead of a public issue.
 
@@ -205,7 +205,7 @@ Tek komutla kurmak için PowerShell'e yapıştır: `irm https://raw.githubuserco
 - ZIP ve RAR arşivlerinin içinden yalnızca istediğin dosyaları indirir.
 - Oyun açıkken indirmeyi kendiliğinden yavaşlatır.
 - İnen her dosyayı Windows Defender ile tarar.
-- PS4 `.pkg` dosyalarının bilgisini (oyun adı, sürüm, gereken yazılım) indirmeden gösterir, GitHub sürümlerinden dosya seçtirir ve telefondan QR ile bağlantı almayı sağlar.
+- PS4 `.pkg` dosyalarının bilgisini (oyun adı, sürüm, gereken yazılım) indirmeden gösterir, GitHub sürümlerinden dosya seçtirir ve telefonla iki yönlü dosya alıp vermeyi sağlar (telefona uygulama kurmadan, QR ile).
 - Panoya kopyalanan dosya linklerini yakalayabilir (isteğe bağlı), proxy ve şifreli siteleri destekler, yeni sürüm çıkınca haber verir.
 
 Arayüz Türkçe ve İngilizce kullanılabilir. [Son sürümü indir](https://github.com/Armone0/VortexDownloader/releases/latest) · [Değişiklik günlüğü](CHANGELOG.md)

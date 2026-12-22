@@ -4,6 +4,19 @@ Tüm sürüm güncellemeleri, hata düzeltmeleri ve planlanan yol haritası [Sem
 
 ---
 
+## [Yayımlanmadı]
+
+### Yeni
+- **Telefonla iki yönlü dosya aktarımı:** "Telefondan gönder" artık "Telefon". QR kodu bir kez okut, sayfayı ana ekrana ekle; telefona uygulama gerekmez. Telefondan gelen dosyalar indirme klasöründeki `Telefon` klasörüne kaydedilir (üzerine yazmadan, dosya başına en fazla 2 GB) ve bildirime tıklayınca klasörde gösterilir. PC'den göndermek için dosyayı Telefon penceresine sürükle.
+
+### Değişti
+- Telefon sayfası varsayılan olarak kapalıdır; açılınca pencereyle birlikte kapanmaz, Vortex çalıştığı sürece (tepside de) açık kalır. Eski 10 dakika sınırı kalktı.
+- Bağlantı artık Vortex'in ürettiği sertifikayla HTTPS üzerinden şifrelenir. Telefon ilk açılışta uyarı gösterir; parmak izi pencerede yazar.
+- Hatalı denemeden sonra kilitlenme kalktı: 128 bit adres denenerek bulunamaz, kilit ise ağdaki herkesin özelliği kapatmasına yarardı. "Telefonu unut" eski adresi geçersiz kılar.
+- Bağlantı göndermek hâlâ bilgisayarda onay ister.
+
+---
+
 ## [1.9.2] - 2026-11-13
 
 > Tarayıcı eklentisi 1.8.0'a yükseldi (Firefox desteği).
