@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 
@@ -9,8 +11,8 @@ namespace VortexDownloader.Core.Network;
 
 /// <summary>
 /// "Vortex Send": a tiny HTTP/1.1 server on the LAN that lets a phone hand a link to the PC.
-/// Lives only while its window is open. Every link still has to be confirmed on the PC.
-/// Defenses: random 128-bit path token (constant-time compare, lockout after bad guesses),
+/// The app always runs it over HTTPS with its own certificate. Every link still has to be confirmed on the PC.
+/// Defenses: random 128-bit path token (constant-time compare; no lockout, which would let any LAN device switch it off),
 /// RFC1918 clients only, strict size/time/connection caps, no keep-alive, escaped HTML, strict CSP.
 /// </summary>
 public sealed class VortexSendServer : IDisposable
@@ -18,8 +20,7 @@ public sealed class VortexSendServer : IDisposable
     public const int MaxHeaderBytes = 8 * 1024;
     public const int MaxBodyBytes = 8 * 1024;
     public const int MaxUrlLength = 4 * 1024;
-    public const int MaxConnections = 4;
-    public const int MaxBadAttempts = 10;
+    public const int MaxConnections = 8;
     public static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(5);
 
     private const string Csp = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -30,30 +31,32 @@ public sealed class VortexSendServer : IDisposable
     private readonly Func<IPAddress, bool> _isAllowedClient;
     private readonly CancellationTokenSource _cts = new();
     private readonly byte[] _tokenBytes;
+    private readonly X509Certificate2? _certificate;
+    private readonly string _scheme;
     private string _expectedHost = "";
     private Task? _acceptLoop;
     private int _active;
-    private int _badAttempts;
     private int _disposed;
-
-    /// <summary>Raised once (from a worker thread) when too many wrong tokens arrived; the server then answers 404 to everything.</summary>
-    public event Action? LockedOut;
 
     public string Token { get; }
     public int Port { get; private set; }
-    public string Url => $"http://{_expectedHost}/s/{Token}";
+    public string Url => $"{_scheme}://{_expectedHost}/s/{Token}";
     public int ActiveConnections => Volatile.Read(ref _active);
-    public bool IsLockedOut => Volatile.Read(ref _badAttempts) >= MaxBadAttempts;
 
     /// <param name="isAllowedClient">Client address filter; defaults to <see cref="IsPrivateAddress"/>. Tests inject a loopback filter.</param>
-    public VortexSendServer(IPAddress bindAddress, Action<string> onUrl, Func<IPAddress, bool>? isAllowedClient = null)
+    /// <param name="port">0 picks a free port.</param>
+    /// <param name="certificate">Owned by the caller. Without one the server speaks plain HTTP, which only tests do.</param>
+    public VortexSendServer(IPAddress bindAddress, Action<string> onUrl, Func<IPAddress, bool>? isAllowedClient = null,
+        int port = 0, string? token = null, X509Certificate2? certificate = null)
     {
         _bindAddress = bindAddress;
         _onUrl = onUrl;
         _isAllowedClient = isAllowedClient ?? IsPrivateAddress;
-        Token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+        _certificate = certificate;
+        _scheme = certificate == null ? "http" : "https";
+        Token = token ?? PhoneCertificate.NewToken();
         _tokenBytes = Encoding.ASCII.GetBytes(Token);
-        _listener = new TcpListener(bindAddress, 0) { ExclusiveAddressUse = true };
+        _listener = new TcpListener(bindAddress, port) { ExclusiveAddressUse = true };
     }
 
     public void Start()
@@ -168,10 +171,14 @@ public sealed class VortexSendServer : IDisposable
                 deadline.CancelAfter(ReadTimeout);
                 if (client.Client.RemoteEndPoint is not IPEndPoint remote || !_isAllowedClient(remote.Address)) return;
 
-                var stream = client.GetStream();
+                await using Stream stream = _certificate == null ? client.GetStream() : new SslStream(client.GetStream());
+                if (stream is SslStream handshake)
+                    await handshake.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = _certificate }, deadline.Token);
+
                 byte[]? response = await ProcessAsync(stream, deadline.Token);
                 if (response == null) return;
                 await stream.WriteAsync(response, deadline.Token);
+                if (stream is SslStream tls) await tls.ShutdownAsync();
                 client.Client.Shutdown(SocketShutdown.Send);
 
                 // Lingering close: swallow what the client still sends so the response is not lost to a TCP reset.
@@ -192,7 +199,7 @@ public sealed class VortexSendServer : IDisposable
         }
     }
 
-    private async Task<byte[]?> ProcessAsync(NetworkStream stream, CancellationToken ct)
+    private async Task<byte[]?> ProcessAsync(Stream stream, CancellationToken ct)
     {
         // 1. Request line + headers, capped at MaxHeaderBytes.
         var buffer = new byte[MaxHeaderBytes];
@@ -207,8 +214,6 @@ public sealed class VortexSendServer : IDisposable
             int idx = buffer.AsSpan(from, length - from).IndexOf("\r\n\r\n"u8);
             if (idx >= 0) headerEnd = from + idx;
         }
-
-        if (IsLockedOut) return NotFound();
 
         string[] lines = Encoding.Latin1.GetString(buffer, 0, headerEnd).Split("\r\n");
         string[] requestLine = lines[0].Split(' ');
@@ -228,18 +233,15 @@ public sealed class VortexSendServer : IDisposable
         // DNS-rebinding guard: the browser must address us by the exact IP:port in the QR code.
         if (!headers.TryGetValue("Host", out var host) || host != _expectedHost) return Error(400, "Bad Request", "Geçersiz istek.");
 
-        // 2. Path token: /s/{token}. Only /s/ guesses count toward lockout (browsers fetch /favicon.ico on their own).
+        // 2. Path token: /s/{token}. 
         if (!target.StartsWith("/s/", StringComparison.Ordinal)) return NotFound();
         if (!CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(target[3..]), _tokenBytes))
-        {
-            if (Interlocked.Increment(ref _badAttempts) == MaxBadAttempts) LockedOut?.Invoke();
             return NotFound();
-        }
 
         if (method == "GET") return Respond(200, "OK", "text/html; charset=utf-8", BuildFormPage());
         if (method != "POST") return Respond(405, "Method Not Allowed", "text/plain; charset=utf-8", "", "Allow: GET, POST\r\n");
 
-        if (headers.TryGetValue("Origin", out var origin) && origin != "http://" + _expectedHost)
+        if (headers.TryGetValue("Origin", out var origin) && origin != $"{_scheme}://{_expectedHost}")
             return Error(403, "Forbidden", "İzin verilmeyen kaynak.");
 
         // 3. Body, capped at MaxBodyBytes. No chunked encoding.

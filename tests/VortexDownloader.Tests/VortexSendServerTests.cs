@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using VortexDownloader.Core.Network;
 
@@ -89,18 +91,12 @@ public class VortexSendServerTests : IDisposable
     }
 
     [Fact]
-    public async Task TooManyWrongTokens_LocksOutEvenTheValidToken()
+    public async Task ManyWrongTokens_DoNotLockOutValidToken()
     {
-        int lockedOut = 0;
-        _server.LockedOut += () => Interlocked.Increment(ref lockedOut);
-        for (int i = 0; i < VortexSendServer.MaxBadAttempts; i++)
+        for (int i = 0; i < 20; i++)
             await SendRawAsync($"GET /s/bad{i} HTTP/1.1\r\nHost: {Host}\r\n\r\n");
 
-        Assert.True(_server.IsLockedOut);
-        Assert.Equal(1, lockedOut);
-        string resp = await PostAsync(TokenPath, "application/x-www-form-urlencoded", "url=https%3A%2F%2Fexample.com%2F");
-        Assert.StartsWith("HTTP/1.1 404", resp);
-        Assert.Empty(_received);
+        Assert.StartsWith("HTTP/1.1 200", await SendRawAsync($"GET {TokenPath} HTTP/1.1\r\nHost: {Host}\r\n\r\n"));
     }
 
     [Fact]
@@ -272,5 +268,97 @@ public class VortexSendServerTests : IDisposable
             foreach (var c in idle) c.Dispose();
         }
         await WaitForIdleAsync();
+    }
+
+    // ---------------------------------------------------------------- persistent identity + TLS
+
+    private static VortexSendServer StartTls(X509Certificate2 cert, int port = 0, string? token = null)
+    {
+        var server = new VortexSendServer(IPAddress.Loopback, _ => { }, IPAddress.IsLoopback, port, token, cert);
+        server.Start();
+        return server;
+    }
+
+    private static async Task<(string Response, string Thumbprint)> SendTlsAsync(VortexSendServer server, string request)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Port);
+        using var tls = new SslStream(client.GetStream(), false, (_, _, _, _) => true);
+        await tls.AuthenticateAsClientAsync("127.0.0.1");
+        await tls.WriteAsync(Encoding.UTF8.GetBytes(request));
+        using var ms = new MemoryStream();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await tls.CopyToAsync(ms, cts.Token);
+        return (Encoding.UTF8.GetString(ms.ToArray()), PhoneCertificate.Fingerprint(new X509Certificate2(tls.RemoteCertificate!)));
+    }
+
+    [Fact]
+    public void FixedPortAndToken_AreUsed()
+    {
+        using var cert = PhoneCertificate.Load(PhoneCertificate.CreatePfx())!;
+        int port;
+        using (var probe = StartTls(cert)) port = probe.Port;
+        string token = PhoneCertificate.NewToken();
+        using var server = StartTls(cert, port, token);
+        Assert.Equal($"https://127.0.0.1:{port}/s/{token}", server.Url);
+        Assert.Matches("^[0-9a-f]{32}$", token);
+    }
+
+    [Fact]
+    public async Task Tls_ServesPage()
+    {
+        using var cert = PhoneCertificate.Load(PhoneCertificate.CreatePfx())!;
+        using var server = StartTls(cert);
+        var (response, thumbprint) = await SendTlsAsync(server, $"GET /s/{server.Token} HTTP/1.1\r\nHost: 127.0.0.1:{server.Port}\r\n\r\n");
+        Assert.StartsWith("HTTP/1.1 200", response);
+        Assert.EndsWith("</html>", response);
+        Assert.Equal(PhoneCertificate.Fingerprint(cert), thumbprint);
+    }
+
+    [Fact]
+    public async Task Tls_PlainHttpClient_GetsNothing()
+    {
+        using var cert = PhoneCertificate.Load(PhoneCertificate.CreatePfx())!;
+        using var server = StartTls(cert);
+        string response = await SendRawAsync($"GET /s/{server.Token} HTTP/1.1\r\nHost: 127.0.0.1:{server.Port}\r\n\r\n", server);
+        Assert.DoesNotContain("HTTP/1.1", response);
+    }
+
+    [Fact]
+    public async Task Tls_StalledHandshake_ReleasesSlot()
+    {
+        using var cert = PhoneCertificate.Load(PhoneCertificate.CreatePfx())!;
+        using var server = StartTls(cert);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, server.Port);
+        for (int i = 0; i < 100 && server.ActiveConnections == 0; i++) await Task.Delay(20);
+        Assert.Equal(1, server.ActiveConnections);
+        for (int i = 0; i < 70 && server.ActiveConnections != 0; i++) await Task.Delay(100);
+        Assert.Equal(0, server.ActiveConnections);
+    }
+
+    [Theory]
+    [InlineData("http", "HTTP/1.1 403")]
+    [InlineData("https", "HTTP/1.1 200")]
+    public async Task Tls_OriginMustBeHttps(string scheme, string expected)
+    {
+        using var cert = PhoneCertificate.Load(PhoneCertificate.CreatePfx())!;
+        using var server = StartTls(cert);
+        string body = "url=https%3A%2F%2Fexample.com%2F";
+        var (response, _) = await SendTlsAsync(server,
+            $"POST /s/{server.Token} HTTP/1.1\r\nHost: 127.0.0.1:{server.Port}\r\nOrigin: {scheme}://127.0.0.1:{server.Port}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {body.Length}\r\n\r\n{body}");
+        Assert.StartsWith(expected, response);
+    }
+
+    [Fact]
+    public void Certificate_RoundTrips()
+    {
+        string pfx = PhoneCertificate.CreatePfx();
+        using var first = PhoneCertificate.Load(pfx)!;
+        using var second = PhoneCertificate.Load(pfx)!;
+        Assert.Equal(PhoneCertificate.Fingerprint(first), PhoneCertificate.Fingerprint(second));
+        Assert.Matches("^([0-9A-F]{2}:){31}[0-9A-F]{2}$", PhoneCertificate.Fingerprint(first));
+        Assert.Null(PhoneCertificate.Load("bozuk"));
+        Assert.Null(PhoneCertificate.Load(null));
     }
 }

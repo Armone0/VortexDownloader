@@ -52,12 +52,6 @@ public partial class VortexSendWindow : Window
         }
 
         _server = server;
-        server.LockedOut += () => Dispatcher.BeginInvoke(() =>
-        {
-            StopServer();
-            ShowError("Çok fazla hatalı deneme. Güvenlik için kapatıldı; pencereyi yeniden aç.");
-        });
-
         UrlText.Text = server.Url;
         QrImage.Source = RenderQr(server.Url);
         _timer.Start();
